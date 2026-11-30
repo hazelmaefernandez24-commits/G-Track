@@ -50,6 +50,7 @@
         box-shadow: 0 0 0 3px rgba(34, 187, 234, 0.15);
     }
     .form-help { color: var(--text-muted); font-size: 12px; }
+    .required-mark { color: #dc2626; font-weight: 700; }
     .alert-danger {
         margin-bottom: 20px;
         padding: 12px 16px;
@@ -132,7 +133,7 @@
 
         <div class="form-grid">
             <div class="form-group">
-                <label for="first_name">First Name</label>
+                <label for="first_name">First Name <span class="required-mark" aria-hidden="true">*</span></label>
                 <input id="first_name" type="text" name="first_name" class="form-control" value="{{ old('first_name', $firstName) }}" required>
             </div>
             <div class="form-group">
@@ -140,15 +141,15 @@
                 <input id="middle_initial" type="text" name="middle_initial" class="form-control" maxlength="1" placeholder="Optional" value="{{ old('middle_initial', $middleInitial) }}">
             </div>
             <div class="form-group">
-                <label for="last_name">Last Name</label>
+                <label for="last_name">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
                 <input id="last_name" type="text" name="last_name" class="form-control" value="{{ old('last_name', $lastName) }}" required>
             </div>
             <div class="form-group">
-                <label for="email">Email</label>
+                <label for="email">Email <span class="required-mark" aria-hidden="true">*</span></label>
                 <input id="email" type="email" name="email" class="form-control" value="{{ old('email', $student->email ?? '') }}" required>
             </div>
             <div class="form-group">
-                <label for="class">Class</label>
+                <label for="class">Class <span class="required-mark" aria-hidden="true">*</span></label>
                 <select id="class" name="class" class="form-control" required>
                     <option value="" disabled {{ old('class', $student->class ?? '') === '' ? 'selected' : '' }}>Select Class</option>
                     @foreach($classes as $classOption)
@@ -157,7 +158,7 @@
                 </select>
             </div>
             <div class="form-group">
-                <label for="gender">Gender</label>
+                <label for="gender">Gender <span class="required-mark" aria-hidden="true">*</span></label>
                 <select id="gender" name="gender" class="form-control" required>
                     @foreach(['Male', 'Female'] as $genderOption)
                         <option value="{{ $genderOption }}" {{ old('gender', $student->gender ?? 'Male') === $genderOption ? 'selected' : '' }}>{{ $genderOption }}</option>
@@ -165,7 +166,7 @@
                 </select>
             </div>
             <div class="form-group">
-                <label for="contact">Contact</label>
+                <label for="contact">Contact <span class="required-mark" aria-hidden="true">*</span></label>
                 <input id="contact" type="tel" name="contact" class="form-control" value="{{ old('contact', $student->contact ?? '') }}" required>
             </div>
         </div>
@@ -191,11 +192,11 @@
         @else
             <div class="form-grid">
                 <div class="form-group">
-                    <label for="password">Password</label>
+                    <label for="password">Password <span class="required-mark" aria-hidden="true">*</span></label>
                     <input id="password" type="password" name="password" class="form-control" required autocomplete="new-password">
                 </div>
                 <div class="form-group">
-                    <label for="password_confirmation">Confirm Password</label>
+                    <label for="password_confirmation">Confirm Password <span class="required-mark" aria-hidden="true">*</span></label>
                     <input id="password_confirmation" type="password" name="password_confirmation" class="form-control" required autocomplete="new-password">
                 </div>
             </div>
@@ -217,7 +218,14 @@
 
     @if(session('csv_import'))
         <div class="{{ session('csv_import.skipped') ? 'alert-danger' : 'alert-success' }}" role="status" style="margin-top:20px;">
-            Successfully added {{ session('csv_import.imported') }} student(s); skipped {{ session('csv_import.skipped') }} row(s).
+            Successfully added {{ session('csv_import.imported') }} student(s).
+            @if(session('csv_import.already_registered'))
+                {{ session('csv_import.already_registered') }} {{ session('csv_import.already_registered') === 1 ? 'student is' : 'students are' }} already registered.
+            @endif
+            @if(session('csv_import.skipped') > session('csv_import.already_registered', 0))
+                @php($otherSkipped = session('csv_import.skipped') - session('csv_import.already_registered', 0))
+                {{ $otherSkipped }} other {{ $otherSkipped === 1 ? 'row could' : 'rows could' }} not be imported.
+            @endif
             @if(session('csv_import.errors'))
                 <ul class="csv-import-errors">
                     @foreach(session('csv_import.errors') as $rowError)

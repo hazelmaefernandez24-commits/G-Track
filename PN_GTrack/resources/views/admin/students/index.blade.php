@@ -96,7 +96,13 @@
         @endif
         @if(session('csv_import.skipped'))
             <div class="alert alert-danger" role="alert">
-                Skipped {{ session('csv_import.skipped') }} row(s) during CSV upload.
+                @if(session('csv_import.already_registered'))
+                    {{ session('csv_import.already_registered') }} {{ session('csv_import.already_registered') === 1 ? 'student is' : 'students are' }} already registered.
+                @endif
+                @if(session('csv_import.skipped') > session('csv_import.already_registered', 0))
+                    @php($otherSkipped = session('csv_import.skipped') - session('csv_import.already_registered', 0))
+                    {{ $otherSkipped }} other {{ $otherSkipped === 1 ? 'row could' : 'rows could' }} not be imported.
+                @endif
                 @if(session('csv_import.errors'))
                     <ul style="margin:8px 0 0; padding-left:20px;">
                         @foreach(session('csv_import.errors') as $rowError)
@@ -119,7 +125,10 @@
         <div class="student-mgmt-card">
             <div style="display:flex; justify-content:space-between; align-items:center;">
                 <h2 style="margin:0; font-size:20px;">All Students</h2>
-                <a class="btn btn-primary" href="{{ route('students.create') }}">Add New Student</a>
+                <a class="btn btn-primary" href="{{ route('students.create') }}">
+                    <i data-lucide="plus" style="width:16px; height:16px;"></i>
+                    Add New Student
+                </a>
             </div>
 
             <div class="table-container">

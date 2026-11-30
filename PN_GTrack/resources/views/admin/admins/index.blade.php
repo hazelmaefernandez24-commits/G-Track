@@ -112,7 +112,10 @@
         <div class="admin-mgmt-card">
             <div style="display:flex; justify-content:space-between; align-items:center;">
                 <h2 style="margin:0; font-size:20px;">System Administrators</h2>
-                <a class="btn btn-primary" href="{{ route('admins.create') }}">Add New Admin</a>
+                <a class="btn btn-primary" href="{{ route('admins.create') }}">
+                    <i data-lucide="plus" style="width:16px; height:16px;"></i>
+                    Add New Admin
+                </a>
             </div>
 
             <div class="table-container">

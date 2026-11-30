@@ -19,9 +19,9 @@ class StudentCsvImportTest extends TestCase
         $admin = $this->createMainAdmin();
         $csv = implode("\r\n", [
             'first_name,middle_initial,last_name,email,class,gender,contact,password',
-            'Jamie,R,Student,jamie@example.com,2026,Female,09123456789,student123',
+            'Jamie,,Student,jamie@example.com,2026,Female,09123456789,student123',
             'Invalid,,Student,invalid@example.com,2026,Female,123,student123',
-            'Another,,Student,jamie@example.com,2026,Male,09987654321,student123',
+            'Jamie,,Student,jamie.new@example.com,2026,Male,09987654321,student123',
         ]);
 
         $this->actingAs($admin, 'admin')
@@ -31,21 +31,62 @@ class StudentCsvImportTest extends TestCase
             ->assertRedirect(route('students.index'))
             ->assertSessionHas('success', 'Successfully added 1 student(s).')
             ->assertSessionHas('csv_import.imported', 1)
-            ->assertSessionHas('csv_import.skipped', 2);
+            ->assertSessionHas('csv_import.skipped', 2)
+            ->assertSessionHas('csv_import.already_registered', 1);
 
         $this->get(route('students.index'))
             ->assertSee('Successfully added 1 student(s)')
-            ->assertSee('Skipped 2 row(s) during CSV upload.')
-            ->assertSee('The contact field must be 11 digits.');
+            ->assertSee('1 student is already registered.')
+            ->assertSee('1 other row could not be imported.')
+            ->assertSee('Row 3: The contact number must contain exactly 11 digits.')
+            ->assertSee('Jamie Student is already included in this CSV upload. Check this student\'s credentials before adding.')
+            ->assertDontSee('Row 4:');
 
         $student = Student::where('email', 'jamie@example.com')->firstOrFail();
         $studentAuth = StudentAuth::where('email', 'jamie@example.com')->firstOrFail();
 
-        $this->assertSame('Jamie R. Student', $student->name);
+        $this->assertSame('Jamie Student', $student->name);
+        $this->assertNull($student->middle_initial);
         $this->assertStringStartsWith('STU2026', $student->student_id);
         $this->assertSame($student->student_id, $studentAuth->student_id);
         $this->assertTrue(Hash::check('student123', $studentAuth->password));
         $this->assertSame(1, Student::count());
+    }
+
+    public function test_existing_students_are_matched_by_first_and_last_name_only(): void
+    {
+        $admin = $this->createMainAdmin();
+        $headers = 'first_name,middle_initial,last_name,email,class,gender,contact,password';
+        $existingStudentCsv = implode("\r\n", [
+            $headers,
+            'Nathan,C,Jagonoy,nathan@example.com,2026,Male,09123456789,student123',
+        ]);
+
+        $this->actingAs($admin, 'admin')
+            ->post(route('students.import'), [
+                'students_csv' => UploadedFile::fake()->createWithContent('students.csv', $existingStudentCsv),
+            ])
+            ->assertRedirect(route('students.index'));
+
+        $duplicateStudentsCsv = implode("\r\n", [
+            $headers,
+            'Other,,Student,other@example.com,2026,Female,09123456789,student123',
+            'Nathan,,Jagonoy,nathan.new@example.com,2027,Male,09111111111,student123',
+        ]);
+
+        $this->post(route('students.import'), [
+            'students_csv' => UploadedFile::fake()->createWithContent('students.csv', $duplicateStudentsCsv),
+        ])
+            ->assertRedirect(route('students.index'))
+            ->assertSessionHas('csv_import.imported', 1)
+            ->assertSessionHas('csv_import.skipped', 1)
+            ->assertSessionHas('csv_import.already_registered', 1)
+            ->assertSessionHas('csv_import.errors', [
+                'Nathan C. Jagonoy is already registered. Check this student\'s credentials before adding.',
+            ]);
+
+        $this->get(route('students.index'))
+            ->assertSee('1 student is already registered.');
     }
 
     private function createMainAdmin(): Admin

@@ -44,6 +44,7 @@
         box-shadow: 0 0 0 3px rgba(34, 187, 234, 0.15);
     }
     .form-help { color: var(--text-muted); font-size: 12px; }
+    .required-mark { color: #dc2626; font-weight: 700; }
     .alert-danger {
         margin-bottom: 20px;
         padding: 12px 16px;
@@ -101,7 +102,7 @@
 
         <div class="form-grid">
             <div class="form-group">
-                <label for="first_name">First Name</label>
+                <label for="first_name">First Name <span class="required-mark" aria-hidden="true">*</span></label>
                 <input id="first_name" type="text" name="first_name" class="form-control" value="{{ old('first_name', $admin->first_name ?? '') }}" required>
             </div>
             <div class="form-group">
@@ -109,15 +110,15 @@
                 <input id="middle_initial" type="text" name="middle_initial" class="form-control" maxlength="1" placeholder="Optional" value="{{ old('middle_initial', $admin->middle_initial ?? '') }}">
             </div>
             <div class="form-group">
-                <label for="last_name">Last Name</label>
+                <label for="last_name">Last Name <span class="required-mark" aria-hidden="true">*</span></label>
                 <input id="last_name" type="text" name="last_name" class="form-control" value="{{ old('last_name', $admin->last_name ?? '') }}" required>
             </div>
             <div class="form-group">
-                <label for="email">Email</label>
+                <label for="email">Email <span class="required-mark" aria-hidden="true">*</span></label>
                 <input id="email" type="email" name="email" class="form-control" value="{{ old('email', $admin->email ?? '') }}" required>
             </div>
             <div class="form-group">
-                <label for="role">Role</label>
+                <label for="role">Role <span class="required-mark" aria-hidden="true">*</span></label>
                 <select id="role" name="role" class="form-control" required>
                     <option value="education" {{ old('role', $admin->role ?? 'education') === 'education' ? 'selected' : '' }}>Education</option>
                     <option value="main" {{ old('role', $admin->role ?? 'education') === 'main' ? 'selected' : '' }}>Main Admin</option>
@@ -137,12 +138,12 @@
         @else
             <div class="form-grid">
                 <div class="form-group">
-                    <label for="password" id="password-label">Temporary Password</label>
+                    <label for="password" id="password-label">Temporary Password <span class="required-mark" aria-hidden="true">*</span></label>
                     <input id="password" type="password" name="password" class="form-control" required minlength="6" autocomplete="new-password">
                     <span class="form-help" id="temporary-password-help">The new sub admin must choose a new password at first login.</span>
                 </div>
                 <div class="form-group">
-                    <label for="password_confirmation">Confirm Password</label>
+                    <label for="password_confirmation">Confirm Password <span class="required-mark" aria-hidden="true">*</span></label>
                     <input id="password_confirmation" type="password" name="password_confirmation" class="form-control" required minlength="6" autocomplete="new-password">
                 </div>
             </div>
@@ -163,7 +164,7 @@
 
         function updatePasswordDescription() {
             const isSubAdmin = roleSelect.value === 'education';
-            passwordLabel.textContent = isSubAdmin ? 'Temporary Password' : 'Password';
+            passwordLabel.firstChild.textContent = isSubAdmin ? 'Temporary Password ' : 'Password ';
             temporaryPasswordHelp.hidden = !isSubAdmin;
         }
 

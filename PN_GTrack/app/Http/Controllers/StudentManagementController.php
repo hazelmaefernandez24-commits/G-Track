@@ -144,8 +144,9 @@ class StudentManagementController extends Controller
         }
 
         $imported = 0;
+        $alreadyRegistered = 0;
         $rowErrors = [];
-        $seenEmails = [];
+        $seenStudents = [];
 
         foreach ($rows as $row) {
             $values = $row['values'];
@@ -160,39 +161,78 @@ class StudentManagementController extends Controller
             }
             $data['middle_initial'] = $data['middle_initial'] === '' ? null : $data['middle_initial'];
 
-            $emailKey = strtolower($data['email']);
-            $duplicateEmail = $emailKey !== '' && isset($seenEmails[$emailKey]);
-            if ($emailKey !== '') {
-                $seenEmails[$emailKey] = true;
+            $identityKeys = $this->studentIdentityKeys($data);
+            $existingCsvStudentName = null;
+            foreach ($identityKeys as $identityKey) {
+                if (isset($seenStudents[$identityKey])) {
+                    $existingCsvStudentName = $seenStudents[$identityKey];
+                    break;
+                }
+            }
+            $existingStudent = $existingCsvStudentName === null ? $this->findExistingStudent($data) : null;
+            $duplicateStudent = $existingCsvStudentName !== null || $existingStudent !== null;
+            if ($duplicateStudent) {
+                $alreadyRegistered++;
             }
 
             $validator = Validator::make($data, [
                 'first_name' => ['required', 'regex:/^[A-Za-z .\'-]+$/u'],
                 'middle_initial' => ['nullable', 'regex:/^[A-Za-z]+$/u', 'max:1'],
                 'last_name' => ['required', 'regex:/^[A-Za-z .\'-]+$/u'],
-                'email' => ['required', 'email:rfc', 'unique:students,email', 'unique:student_auths,email'],
+                'email' => array_merge(
+                    ['required', 'email:rfc'],
+                    $duplicateStudent ? [] : ['unique:students,email', 'unique:student_auths,email']
+                ),
                 'class' => ['required', 'exists:student_classes,year'],
                 'gender' => ['required', 'in:Male,Female'],
                 'contact' => ['required', 'digits:11', 'regex:/^09\d{9}$/'],
                 'password' => ['required', 'string', 'min:6'],
+            ], [
+                'first_name.required' => 'Enter the student\'s first name.',
+                'first_name.regex' => 'The first name can only contain letters, spaces, apostrophes, hyphens, or periods.',
+                'middle_initial.regex' => 'The middle initial can only contain letters.',
+                'middle_initial.max' => 'The middle initial must be one letter or fewer.',
+                'last_name.required' => 'Enter the student\'s last name.',
+                'last_name.regex' => 'The last name can only contain letters, spaces, apostrophes, hyphens, or periods.',
+                'email.required' => 'Enter an email address for the student.',
+                'email.email' => 'Enter a valid email address for the student.',
+                'email.unique' => 'This email address is already in use. Enter a different email address.',
+                'class.required' => 'Choose a class for the student.',
+                'class.exists' => 'The selected class does not exist. Choose a class listed in GTrack.',
+                'gender.required' => 'Choose a gender for the student.',
+                'gender.in' => 'Choose either Male or Female for the student\'s gender.',
+                'contact.required' => 'Enter the student\'s contact number.',
+                'contact.digits' => 'The contact number must contain exactly 11 digits.',
+                'contact.regex' => 'Enter a valid Philippine mobile number starting with 09.',
+                'password.required' => 'Enter a password for the student.',
+                'password.min' => 'The student\'s password must be at least 6 characters long.',
             ]);
 
             $errors = $validator->errors()->all();
-            if ($duplicateEmail) {
-                $errors[] = 'Email is duplicated in this CSV file.';
+            if ($duplicateStudent) {
+                $studentName = $existingCsvStudentName ?? $existingStudent?->name ?? 'Another student';
+                $location = $existingCsvStudentName !== null ? 'already included in this CSV upload' : 'already registered';
+                $errors[] = $studentName . ' is ' . $location . '. Check this student\'s credentials before adding.';
             }
             if ($errors !== []) {
-                $rowErrors[] = 'Row ' . $row['row_number'] . ': ' . implode(' ', $errors);
+                $rowError = implode(' ', $errors);
+                $rowErrors[] = $duplicateStudent
+                    ? $rowError
+                    : 'Row ' . $row['row_number'] . ': ' . $rowError;
                 continue;
             }
 
             $this->createStudentRecord($data);
+            foreach ($identityKeys as $identityKey) {
+                $seenStudents[$identityKey] = $this->formatStudentName($data);
+            }
             $imported++;
         }
 
         $importSummary = [
             'imported' => $imported,
             'skipped' => count($rowErrors),
+            'already_registered' => $alreadyRegistered,
             'errors' => $rowErrors,
         ];
 
@@ -316,6 +356,41 @@ class StudentManagementController extends Controller
                 'password' => Hash::make($data['password']),
             ]);
         });
+    }
+
+    private function studentIdentityKeys(array $data): array
+    {
+        if ($data['first_name'] === '' || $data['last_name'] === '') {
+            return [];
+        }
+
+        return [
+            'name:' . strtolower(implode('|', [
+                $data['first_name'],
+                $data['last_name'],
+            ])),
+        ];
+    }
+
+    private function findExistingStudent(array $data): ?Student
+    {
+        if ($data['first_name'] === '' || $data['last_name'] === '') {
+            return null;
+        }
+
+        return Student::query()
+            ->whereRaw('LOWER(TRIM(first_name)) = ?', [strtolower($data['first_name'])])
+            ->whereRaw('LOWER(TRIM(last_name)) = ?', [strtolower($data['last_name'])])
+            ->first();
+    }
+
+    private function formatStudentName(array $data): string
+    {
+        return trim(implode(' ', array_filter([
+            $data['first_name'],
+            $data['middle_initial'] ? $data['middle_initial'] . '.' : null,
+            $data['last_name'],
+        ])));
     }
 
     public function history($id)

@@ -1,4 +1,4 @@
-# GTRACK Proposed Entity Relationship Diagram
+# **Appendix A. Preliminary Entity-Relationship Overview**
 
 This is the target design for GTrack's separate `gtrack_system` database. Its dedicated migration lives under `database/migrations/gtrack_system`; the existing migrations and the application's default database connection remain unchanged. The application code still uses the existing schema and must be migrated separately before it can run against this design.
 
@@ -144,6 +144,39 @@ Tables that store editable records also include Laravel's standard `created_at` 
 `sender_type` and `sender_id` in `messages` identify whether a message was sent by a student, admin, or system. This is a polymorphic association rather than a direct foreign key; the implementation should validate that the sender exists for student/admin message types.
 
 `students.student_class_id` references `student_classes.id`. `student_auths.student_id` to `students.student_id` is shown as a logical relationship in the current design; the target implementation should decide whether to convert it to a stable ID-based foreign key as part of the migration.
+
+## 3.4 Database Requirements
+
+The logical data model is defined by the current `gtrack_system` schema migration. Its principal entities and key relationships are:
+
+| Entity | Primary Key | Description | Key Relationships |
+| --- | --- | --- | --- |
+| `student_classes` | `id` | Defines the available student class years. | 1:N `students` |
+| `students` | `id` | Stores each student's profile and class membership. | N:1 `student_classes`; 1:1 `student_auths`; 1:N `student_statuses`, `locations`, `emergency_alerts`, `conversations`, and `broadcast_recipients` |
+| `student_statuses` | `id` | Stores timestamped student status and SOS-status history. | N:1 `students` |
+| `locations` | `id` | Stores timestamped latitude and longitude readings for students. | N:1 `students`; 1:N optional `emergency_alerts` |
+| `student_auths` | `id` | Stores student sign-in credentials. | 1:1 `students` via the unique `student_id` |
+| `admins` | `id` | Stores administrator profiles, credentials, and role. | 1:N `broadcasts`; optional 1:N `conversations`; may acknowledge or resolve 1:N `emergency_alerts` |
+| `emergency_alerts` | `id` | Stores SOS/emergency details and lifecycle timestamps. | N:1 `students`; optional N:1 `locations`; optional admin references for acknowledgement/resolution; 1:N `alert_media` |
+| `alert_media` | `id` | Stores file paths and MIME types for emergency-alert media. | N:1 `emergency_alerts` |
+| `conversations` | `id` | Stores a student/admin conversation thread and optional subject. | N:1 `students`; optional N:1 `admins`; 1:N `messages` |
+| `messages` | `id` | Stores text messages, read timestamps, and optional reply links. | N:1 `conversations`; optional self-reference via `reply_to_id`; polymorphic `sender_type`/`sender_id` (not a database-enforced foreign key) |
+| `broadcasts` | `id` | Stores broadcast content and its administrator creator. | N:1 `admins`; 1:N `broadcast_recipients` |
+| `broadcast_recipients` | `id` | Associates each broadcast with its student recipients and tracks read time. | N:1 `broadcasts` and N:1 `students`; bridge for their M:N relationship; `(broadcast_id, student_id)` is additionally unique |
+
+This table documents the schema defined in the repository; it does not verify that the migration has been applied to a live database. Laravel framework/support tables are excluded.
+
+## Normalization Summary
+
+This table describes how the proposed `gtrack_system` schema satisfies the first three normal forms. It documents the target design; it does not mean the existing application database has already been migrated.
+
+| Normal form | Requirement | Application to GTrack | Resulting tables |
+| --- | --- | --- | --- |
+| **1NF** | Each column contains one value, with no repeating groups or lists in a row. | Keep one student, status event, location reading, message, alert-media item, and broadcast-recipient pair per row. Store coordinates separately as latitude and longitude; store a student's name in its individual name fields. | `students`, `student_statuses`, `locations`, `messages`, `alert_media`, `broadcast_recipients` |
+| **2NF** | Be in 1NF, and every non-key column must depend on the whole candidate key, not just part of it. | Represent the many-to-many broadcast audience as one row per broadcast/student pair. The pair is unique, and `read_at` belongs to that complete pair rather than only to the broadcast or student. | `broadcasts`, `broadcast_recipients` |
+| **3NF** | Be in 2NF, and non-key columns must depend only on a key, not on another non-key column. | Keep class-year details in `student_classes` and reference the class from `students`; keep broadcast content in `broadcasts` rather than repeating it for each recipient; keep alert media, messages, locations, and status history in their related tables. | `student_classes`, `students`, `broadcasts`, `broadcast_recipients`, `emergency_alerts`, `alert_media`, `conversations`, `messages`, `locations`, `student_statuses`, `admins`, `student_auths` |
+
+For strict 3NF, `student_auths.email` should be distinct from `students.email` in meaning. If both columns represent the same email address, store that fact in only one table to avoid update anomalies.
 
 ## Migration Considerations
 
