@@ -598,14 +598,6 @@
                     $currentAdminId = $currentUser ? $currentUser->getKey() : null;
                     $currentAdminRole = $currentUser->role ?? null;
 
-                    $broadcastCountHeader = \Illuminate\Support\Facades\DB::table('broadcast_recipients')
-                        ->whereNull('read_at')
-                        ->count();
-                    $sosCountHeader = \Illuminate\Support\Facades\DB::table('emergency_alerts')
-                        ->where('status', '!=', 'resolved')
-                        ->whereNull('read_at')
-                        ->count();
-                    
                     $studentMessagesQueryHeader = \Illuminate\Support\Facades\DB::table('messages')
                         ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
                         ->where('messages.sender_type', 'student')
@@ -616,12 +608,11 @@
                     }
                     
                     $studentMessagesCountHeader = $studentMessagesQueryHeader->count();
-                    $totalUnreadHeader = $sosCountHeader + $studentMessagesCountHeader;
                 @endphp
                 <a href="/notifications" class="notification-btn" title="Messages and Notifications">
                     <i data-lucide="message-square"></i>
-                    @if($totalUnreadHeader > 0)
-                        <span class="notification-badge">{{ $totalUnreadHeader }}</span>
+                    @if($studentMessagesCountHeader > 0)
+                        <span class="notification-badge">{{ $studentMessagesCountHeader }}</span>
                     @endif
                 </a>
 
@@ -824,21 +815,133 @@
         // Initialize Lucide icons
         lucide.createIcons();
 
+        const notificationAudioContextClass = window.AudioContext || window.webkitAudioContext;
+        const notificationSoundPatterns = {
+            studentMessage: [
+                { frequency: 880, duration: 0.12 },
+                { frequency: 1175, duration: 0.16 }
+            ],
+            sosAlert: [
+                { frequency: 520, duration: 0.18 },
+                { frequency: 760, duration: 0.18 },
+                { frequency: 520, duration: 0.18 },
+                { frequency: 760, duration: 0.24 }
+            ],
+            sosVideoReady: { emergency: true }
+        };
+        let notificationAudioContext = null;
+        let queuedNotificationSounds = [];
+        let nextNotificationSoundAt = 0;
+
+        function playNotificationPattern(pattern) {
+            let startAt = Math.max(notificationAudioContext.currentTime + 0.02, nextNotificationSoundAt);
+
+            if (pattern.emergency) {
+                const duration = 3;
+                const endAt = startAt + duration;
+                const oscillator = notificationAudioContext.createOscillator();
+                const gain = notificationAudioContext.createGain();
+
+                oscillator.type = 'sawtooth';
+                for (let cycle = 0; cycle < 4; cycle++) {
+                    const cycleStart = startAt + cycle * 0.75;
+                    oscillator.frequency.setValueAtTime(520, cycleStart);
+                    oscillator.frequency.linearRampToValueAtTime(920, cycleStart + 0.375);
+                    oscillator.frequency.linearRampToValueAtTime(520, cycleStart + 0.75);
+                }
+                gain.gain.setValueAtTime(0.0001, startAt);
+                gain.gain.exponentialRampToValueAtTime(0.14, startAt + 0.04);
+                gain.gain.setValueAtTime(0.14, endAt - 0.06);
+                gain.gain.exponentialRampToValueAtTime(0.0001, endAt);
+                oscillator.connect(gain);
+                gain.connect(notificationAudioContext.destination);
+                oscillator.start(startAt);
+                oscillator.stop(endAt);
+                nextNotificationSoundAt = endAt + 0.06;
+                return;
+            }
+
+            pattern.forEach((tone) => {
+                const oscillator = notificationAudioContext.createOscillator();
+                const gain = notificationAudioContext.createGain();
+                const endAt = startAt + tone.duration;
+
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(tone.frequency, startAt);
+                gain.gain.setValueAtTime(0.0001, startAt);
+                gain.gain.exponentialRampToValueAtTime(0.14, startAt + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001, endAt);
+                oscillator.connect(gain);
+                gain.connect(notificationAudioContext.destination);
+                oscillator.start(startAt);
+                oscillator.stop(endAt);
+                startAt = endAt + 0.06;
+            });
+
+            nextNotificationSoundAt = startAt;
+        }
+
+        async function unlockNotificationAudio() {
+            if (!notificationAudioContextClass) {
+                return;
+            }
+
+            try {
+                notificationAudioContext = notificationAudioContext || new notificationAudioContextClass();
+                await notificationAudioContext.resume();
+                if (notificationAudioContext.state === 'running') {
+                    const queuedSounds = queuedNotificationSounds.filter((sound) => Date.now() - sound.queuedAt < 15000);
+                    queuedNotificationSounds = [];
+                    queuedSounds.forEach((sound) => playNotificationPattern(notificationSoundPatterns[sound.name]));
+                }
+            } catch (error) {
+                console.error('Unable to enable notification sounds.', error);
+            }
+        }
+
+        document.addEventListener('pointerdown', unlockNotificationAudio);
+        document.addEventListener('keydown', unlockNotificationAudio);
+        window.gtrackNotificationSounds = {
+            play(name) {
+                const pattern = notificationSoundPatterns[name];
+                if (!pattern) {
+                    return;
+                }
+
+                if (!notificationAudioContext || notificationAudioContext.state !== 'running') {
+                    queuedNotificationSounds.push({ name, queuedAt: Date.now() });
+                    queuedNotificationSounds = queuedNotificationSounds.slice(-5);
+                    return;
+                }
+
+                playNotificationPattern(pattern);
+            }
+        };
+
         // Global polling for Notifications
+        let previousStudentMessageCount = null;
         function pollGlobalStats() {
             const adminId = "{{ $currentAdminId ?? '' }}";
             const adminRole = "{{ $currentAdminRole ?? '' }}";
             fetch(`/api/dashboard/stats?admin_id=${adminId}&role=${adminRole}`)
                 .then(res => res.json())
                 .then(data => {
+                    const studentMessageCount = Number(data.studentMessagesCount);
+                    if (Number.isFinite(studentMessageCount)) {
+                        if (previousStudentMessageCount !== null && studentMessageCount > previousStudentMessageCount) {
+                            window.gtrackNotificationSounds.play('studentMessage');
+                        }
+                        previousStudentMessageCount = studentMessageCount;
+                    }
+
                     const badge = document.querySelector('.notification-badge');
-                    if (data.totalUnread > 0) {
+                    if (studentMessageCount > 0) {
                         if (badge) {
-                            badge.textContent = data.totalUnread;
+                            badge.textContent = studentMessageCount;
                         } else {
                             const btn = document.querySelector('.notification-btn');
                             if(btn) {
-                                btn.innerHTML += `<span class="notification-badge">${data.totalUnread}</span>`;
+                                btn.innerHTML += `<span class="notification-badge">${studentMessageCount}</span>`;
                             }
                         }
                     } else if (badge) {
@@ -975,8 +1078,10 @@
                 const dismissedStorageKey = @json('gtrack:dismissed-sos:' . $currentAdminId);
                 const alertsUrl = @json(route('notifications.screen', ['screen' => 'alerts']));
                 const pendingAlerts = new Map();
+                const observedAlerts = new Map();
                 const snoozedAlerts = new Map();
                 let pollInProgress = false;
+                let initialAlertPollComplete = false;
                 let reminderTimeout = null;
 
                 try {
@@ -1082,6 +1187,11 @@
                         const alerts = Array.isArray(data.alerts) ? data.alerts : [];
                         const activeKeys = new Set(alerts.map((alert) => alert.notification_key));
 
+                        for (const key of observedAlerts.keys()) {
+                            if (!activeKeys.has(key)) {
+                                observedAlerts.delete(key);
+                            }
+                        }
                         for (const key of pendingAlerts.keys()) {
                             if (!activeKeys.has(key)) {
                                 pendingAlerts.delete(key);
@@ -1094,6 +1204,21 @@
                         }
 
                         for (const alert of alerts) {
+                            const key = alert.notification_key;
+                            const videoAvailable = Boolean(alert.video_url);
+                            const previouslyObserved = observedAlerts.get(key);
+                            if (initialAlertPollComplete) {
+                                if (!previouslyObserved) {
+                                    window.gtrackNotificationSounds.play('sosAlert');
+                                    if (videoAvailable) {
+                                        window.gtrackNotificationSounds.play('sosVideoReady');
+                                    }
+                                } else if (!previouslyObserved.videoAvailable && videoAvailable) {
+                                    window.gtrackNotificationSounds.play('sosVideoReady');
+                                }
+                            }
+                            observedAlerts.set(key, { videoAvailable });
+
                             const remindAt = snoozedAlerts.get(alert.notification_key);
                             if (remindAt && remindAt > Date.now()) {
                                 continue;
@@ -1104,6 +1229,7 @@
 
                         saveSnoozedAlerts();
                         renderAlerts();
+                        initialAlertPollComplete = true;
                         scheduleReminder();
                     } catch (error) {
                         console.error('Unable to check for active SOS alerts.', error);

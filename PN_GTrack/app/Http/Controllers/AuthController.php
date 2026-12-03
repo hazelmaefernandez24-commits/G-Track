@@ -64,10 +64,7 @@ class AuthController extends Controller
         $admin->password_changed_at = now();
         $admin->save();
 
-        return redirect()->route('dashboard')->with(
-            'password_change_status',
-            'Your password has been changed successfully.'
-        );
+        return redirect()->route('dashboard');
     }
     public function showResetPasswordForm()
     {

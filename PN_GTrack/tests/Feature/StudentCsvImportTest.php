@@ -34,13 +34,19 @@ class StudentCsvImportTest extends TestCase
             ->assertSessionHas('csv_import.skipped', 2)
             ->assertSessionHas('csv_import.already_registered', 1);
 
-        $this->get(route('students.index'))
+        $response = $this->get(route('students.index'))
             ->assertSee('Successfully added 1 student(s)')
             ->assertSee('1 student is already registered.')
             ->assertSee('1 other row could not be imported.')
             ->assertSee('Row 3: The contact number must contain exactly 11 digits.')
-            ->assertSee('Jamie Student is already included in this CSV upload. Check this student\'s credentials before adding.')
+            ->assertSee('Jamie Student is already included in this CSV upload.')
+            ->assertSee('Check this student\'s credentials before adding.')
             ->assertDontSee('Row 4:');
+
+        $this->assertSame(
+            1,
+            substr_count($response->getContent(), 'Check this student&#039;s credentials before adding.')
+        );
 
         $student = Student::where('email', 'jamie@example.com')->firstOrFail();
         $studentAuth = StudentAuth::where('email', 'jamie@example.com')->firstOrFail();
@@ -82,11 +88,29 @@ class StudentCsvImportTest extends TestCase
             ->assertSessionHas('csv_import.skipped', 1)
             ->assertSessionHas('csv_import.already_registered', 1)
             ->assertSessionHas('csv_import.errors', [
-                'Nathan C. Jagonoy is already registered. Check this student\'s credentials before adding.',
+                'Nathan C. Jagonoy is already registered.',
             ]);
 
         $this->get(route('students.index'))
-            ->assertSee('1 student is already registered.');
+            ->assertSee('1 student is already registered.')
+            ->assertSee('Check this student\'s credentials before adding.');
+    }
+
+    public function test_csv_import_errors_do_not_reopen_the_add_student_modal(): void
+    {
+        $admin = $this->createMainAdmin();
+
+        $this->actingAs($admin, 'admin')
+            ->from(route('students.index'))
+            ->post(route('students.import'), [
+                'students_csv' => UploadedFile::fake()->createWithContent('students.pdf', 'not a CSV file'),
+            ])
+            ->assertRedirect(route('students.index'))
+            ->assertSessionHasErrors('students_csv');
+
+        $this->get(route('students.index'))
+            ->assertSee('Upload a CSV file with the required columns listed below.')
+            ->assertSee('const openAddOnError = false;');
     }
 
     private function createMainAdmin(): Admin

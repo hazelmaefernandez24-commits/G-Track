@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Models\BatchClass;
+use App\Models\Conversation;
 use App\Models\Location;
+use App\Models\Message;
 use App\Models\Notification;
+use App\Models\SosAlert;
 use App\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -102,6 +105,29 @@ class MobileApiFeatureCoverageTest extends TestCase
                     ['last_sync_at'],
                 ],
             ]);
+    }
+
+    public function test_dashboard_message_count_excludes_unread_sos_alerts(): void
+    {
+        $student = $this->createStudent();
+        SosAlert::create([
+            'student_id' => $student->id,
+            'description' => 'Please send help.',
+            'status' => 'pending',
+        ]);
+        $conversation = Conversation::create([
+            'student_id' => $student->id,
+        ]);
+        Message::create([
+            'conversation_id' => $conversation->id,
+            'sender_type' => 'student',
+            'message' => 'I need help with my route.',
+        ]);
+
+        $this->getJson('/api/dashboard/stats')
+            ->assertOk()
+            ->assertJsonPath('studentMessagesCount', 1)
+            ->assertJsonPath('totalUnread', 2);
     }
 
     public function test_status_endpoint_returns_latest_location_and_student_online_state(): void

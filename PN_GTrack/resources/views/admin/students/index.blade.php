@@ -27,6 +27,75 @@
     .btn-success { background: var(--online); color: #fff; }
     .btn-danger { background: var(--offline); color: #fff; }
     .table-container { overflow-x: auto; }
+    .student-list-controls {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-top: 20px;
+    }
+    .student-list-filter {
+        min-width: 140px;
+        padding: 8px 36px 8px 12px;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        color: var(--text-main);
+        background-color: #fff;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2364748b'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 12px center;
+        background-size: 14px;
+        font-size: 13px;
+        outline: none;
+    }
+    .student-list-filter[type="search"] {
+        min-width: 190px;
+    }
+    button.student-list-filter,
+    select.student-list-filter {
+        appearance: none;
+        cursor: pointer;
+    }
+    .student-class-filter-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--text-muted);
+    }
+    .student-count-badge {
+        padding: 8px 12px;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        background: #f8fafc;
+        color: var(--text-main);
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .student-management-pagination {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 12px;
+        margin-top: 16px;
+        color: var(--text-muted);
+        font-size: 13px;
+    }
+    .student-management-pagination-button {
+        padding: 8px 12px;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        background: #fff;
+        color: var(--text-main);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .student-management-pagination-button:disabled {
+        cursor: not-allowed;
+        opacity: 0.5;
+    }
     table {
         width: 100%;
         border-collapse: collapse;
@@ -86,10 +155,22 @@
     }
     .alert-success { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
     .alert-danger { background: #fee2e2; color: #991b1b; }
+    @media (max-width: 700px) {
+        .student-list-controls {
+            justify-content: flex-start;
+        }
+        .student-list-filter[type="search"] {
+            flex: 1 1 100%;
+        }
+    }
 </style>
 @endpush
 
 @section('content')
+    @php
+        $addStudentErrorFields = ['first_name', 'middle_initial', 'last_name', 'email', 'class', 'gender', 'contact', 'password'];
+        $hasAddStudentErrors = $errors->hasAny($addStudentErrorFields) && old('_method') !== 'PUT';
+    @endphp
     <div style="max-width: 1200px;">
         @if(session('success'))
             <div class="alert alert-success" role="status">{{ session('success') }}</div>
@@ -99,16 +180,24 @@
                 @if(session('csv_import.already_registered'))
                     {{ session('csv_import.already_registered') }} {{ session('csv_import.already_registered') === 1 ? 'student is' : 'students are' }} already registered.
                 @endif
-                @if(session('csv_import.skipped') > session('csv_import.already_registered', 0))
-                    @php($otherSkipped = session('csv_import.skipped') - session('csv_import.already_registered', 0))
-                    {{ $otherSkipped }} other {{ $otherSkipped === 1 ? 'row could' : 'rows could' }} not be imported.
-                @endif
-                @if(session('csv_import.errors'))
+                @if(session('csv_import.already_registered_names'))
                     <ul style="margin:8px 0 0; padding-left:20px;">
-                        @foreach(session('csv_import.errors') as $rowError)
-                            <li>{{ $rowError }}</li>
+                        @foreach(session('csv_import.already_registered_names') as $studentName)
+                            <li>{{ $studentName }} is already registered.</li>
                         @endforeach
                     </ul>
+                @endif
+                @if(session('csv_import.skipped_issues'))
+                    <ul style="margin:8px 0 0; padding-left:20px;">
+                        @foreach(session('csv_import.skipped_issues') as $studentName => $issues)
+                            @foreach(array_unique($issues) as $issue)
+                                <li>{{ $studentName }}: {{ $issue }}</li>
+                            @endforeach
+                        @endforeach
+                    </ul>
+                @endif
+                @if(session('csv_import.already_registered'))
+                    <p style="margin:8px 0 0;">Check this student's credentials before adding.</p>
                 @endif
             </div>
         @endif
@@ -131,6 +220,33 @@
                 </a>
             </div>
 
+            <div class="student-list-controls">
+                <input
+                    id="student-management-search"
+                    class="student-list-filter"
+                    type="search"
+                    placeholder="Search students"
+                    aria-label="Search students by name or student ID"
+                >
+                <button
+                    id="student-management-sort"
+                    class="student-list-filter"
+                    type="button"
+                    aria-label="Sort by last name A-Z"
+                    aria-pressed="false"
+                >Sort by Last Name: A-Z</button>
+                <div class="student-class-filter-group">
+                    <i data-lucide="filter" style="width:16px; height:16px;"></i>
+                    <select id="student-management-class-filter" class="student-list-filter" aria-label="Filter by class">
+                        <option value="all">All Classes</option>
+                        @foreach($classes as $c)
+                            <option value="{{ $c->name }}">{{ $c->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="student-count-badge" id="student-management-count">{{ $students->count() }} Students</div>
+            </div>
+
             <div class="table-container">
                 <table>
                     <thead>
@@ -145,9 +261,15 @@
                             <th style="text-align:right;">Actions</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="student-management-table-body">
                         @foreach($students as $student)
-                        <tr>
+                        <tr
+                            data-student-row
+                            data-student-search="{{ implode(' ', array_filter([$student->student_id, $student->first_name, $student->middle_initial, $student->last_name])) }}"
+                            data-student-class="{{ $student->class }}"
+                            data-student-last-name="{{ $student->last_name }}"
+                            data-student-first-name="{{ $student->first_name }}"
+                        >
                             <td style="font-weight:700;">{{ $student->student_id }}</td>
                             <td>{{ $student->first_name }}</td>
                             <td>{{ $student->middle_initial }}</td>
@@ -168,9 +290,17 @@
                             </td>
                         </tr>
                         @endforeach
+                        <tr id="student-management-empty" hidden>
+                            <td colspan="8" style="padding:32px; text-align:center; color:var(--text-muted);">No students match the selected filters.</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
+            <nav class="student-management-pagination" aria-label="Student list pagination">
+                <span id="student-management-pagination-status" aria-live="polite">Showing 0 students</span>
+                <button id="student-management-previous-page" class="student-management-pagination-button" type="button" hidden>Previous</button>
+                <button id="student-management-next-page" class="student-management-pagination-button" type="button" hidden>Next</button>
+            </nav>
         </div>
     </div>
 
@@ -178,7 +308,7 @@
     <div id="addModal" class="custom-modal">
         <div class="custom-modal-content">
             <h3>Add New Student</h3>
-            @if($errors->any() && old('_method') !== 'PUT')
+            @if($hasAddStudentErrors)
                 <div class="alert alert-danger">
                     <ul style="margin:0; padding-left:20px;">
                         @foreach($errors->all() as $error)
@@ -341,6 +471,110 @@
     </div>
 
     <script>
+        const studentManagementBody = document.getElementById('student-management-table-body');
+        const studentManagementRows = Array.from(studentManagementBody.querySelectorAll('[data-student-row]'));
+        const studentManagementSearch = document.getElementById('student-management-search');
+        const studentManagementClassFilter = document.getElementById('student-management-class-filter');
+        const studentManagementSort = document.getElementById('student-management-sort');
+        const studentManagementCount = document.getElementById('student-management-count');
+        const studentManagementEmpty = document.getElementById('student-management-empty');
+        const studentManagementPaginationStatus = document.getElementById('student-management-pagination-status');
+        const studentManagementPreviousPage = document.getElementById('student-management-previous-page');
+        const studentManagementNextPage = document.getElementById('student-management-next-page');
+        let studentLastNameAscending = true;
+        let studentManagementCurrentPage = 1;
+        const studentsPerPage = 10;
+
+        function renderStudentManagementRows() {
+            const search = studentManagementSearch.value.trim().toLocaleLowerCase();
+            const selectedClass = studentManagementClassFilter.value;
+            let filteredRows = studentManagementRows.filter(row => {
+                const matchesSearch = row.dataset.studentSearch.toLocaleLowerCase().includes(search);
+                const matchesClass = selectedClass === 'all' || row.dataset.studentClass === selectedClass;
+                return matchesSearch && matchesClass;
+            });
+
+            filteredRows.sort((a, b) => {
+                const lastNameOrder = a.dataset.studentLastName.localeCompare(
+                    b.dataset.studentLastName,
+                    undefined,
+                    { sensitivity: 'base' }
+                );
+                const firstNameOrder = a.dataset.studentFirstName.localeCompare(
+                    b.dataset.studentFirstName,
+                    undefined,
+                    { sensitivity: 'base' }
+                );
+                const order = lastNameOrder || firstNameOrder;
+                return studentLastNameAscending ? order : -order;
+            });
+
+            studentManagementRows.forEach(row => {
+                row.hidden = true;
+            });
+
+            studentManagementCount.textContent = `${filteredRows.length} Students`;
+            if (filteredRows.length === 0) {
+                studentManagementEmpty.hidden = false;
+                studentManagementEmpty.querySelector('td').textContent =
+                    studentManagementRows.length === 0
+                        ? 'No students available.'
+                        : 'No students match the selected filters.';
+                studentManagementPaginationStatus.textContent = 'Showing 0 students';
+                studentManagementPreviousPage.hidden = true;
+                studentManagementNextPage.hidden = true;
+                studentManagementCurrentPage = 1;
+                return;
+            }
+
+            studentManagementEmpty.hidden = true;
+            const pageCount = Math.ceil(filteredRows.length / studentsPerPage);
+            studentManagementCurrentPage = Math.min(studentManagementCurrentPage, pageCount);
+            const firstStudentIndex = (studentManagementCurrentPage - 1) * studentsPerPage;
+            const pageRows = filteredRows.slice(firstStudentIndex, firstStudentIndex + studentsPerPage);
+            const lastStudentIndex = firstStudentIndex + pageRows.length;
+
+            pageRows.forEach(row => {
+                row.hidden = false;
+                studentManagementBody.insertBefore(row, studentManagementEmpty);
+            });
+
+            studentManagementPaginationStatus.textContent =
+                `Showing ${firstStudentIndex + 1}-${lastStudentIndex} of ${filteredRows.length} students`;
+            studentManagementPreviousPage.hidden = studentManagementCurrentPage === 1;
+            studentManagementNextPage.hidden = studentManagementCurrentPage === pageCount;
+        }
+
+        studentManagementSearch.addEventListener('input', function () {
+            studentManagementCurrentPage = 1;
+            renderStudentManagementRows();
+        });
+        studentManagementClassFilter.addEventListener('change', function () {
+            studentManagementCurrentPage = 1;
+            renderStudentManagementRows();
+        });
+        studentManagementPreviousPage.addEventListener('click', function () {
+            if (studentManagementCurrentPage > 1) {
+                studentManagementCurrentPage--;
+                renderStudentManagementRows();
+            }
+        });
+        studentManagementNextPage.addEventListener('click', function () {
+            studentManagementCurrentPage++;
+            renderStudentManagementRows();
+        });
+        studentManagementSort.addEventListener('click', function () {
+            studentLastNameAscending = !studentLastNameAscending;
+            const direction = studentLastNameAscending ? 'A-Z' : 'Z-A';
+            this.textContent = `Sort by Last Name: ${direction}`;
+            this.setAttribute('aria-label', `Sort by last name ${direction}`);
+            this.setAttribute('aria-pressed', String(!studentLastNameAscending));
+            studentManagementCurrentPage = 1;
+            renderStudentManagementRows();
+        });
+
+        renderStudentManagementRows();
+
         function openModal(id) { 
             const modal = document.getElementById(id);
             modal.style.display = 'flex'; 
@@ -416,7 +650,7 @@
         });
 
         document.addEventListener('DOMContentLoaded', function () {
-            const openAddOnError = {!! json_encode($errors->any() && old('_method') !== 'PUT') !!};
+            const openAddOnError = {!! json_encode($hasAddStudentErrors) !!};
             const openEditOnError = {!! json_encode($errors->any() && old('_method') === 'PUT' && old('edit_record_id')) !!};
             if (openAddOnError) {
                 openModal('addModal');

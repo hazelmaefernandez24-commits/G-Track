@@ -222,16 +222,24 @@
             @if(session('csv_import.already_registered'))
                 {{ session('csv_import.already_registered') }} {{ session('csv_import.already_registered') === 1 ? 'student is' : 'students are' }} already registered.
             @endif
-            @if(session('csv_import.skipped') > session('csv_import.already_registered', 0))
-                @php($otherSkipped = session('csv_import.skipped') - session('csv_import.already_registered', 0))
-                {{ $otherSkipped }} other {{ $otherSkipped === 1 ? 'row could' : 'rows could' }} not be imported.
-            @endif
-            @if(session('csv_import.errors'))
+            @if(session('csv_import.already_registered_names'))
                 <ul class="csv-import-errors">
-                    @foreach(session('csv_import.errors') as $rowError)
-                        <li>{{ $rowError }}</li>
+                    @foreach(session('csv_import.already_registered_names') as $studentName)
+                        <li>{{ $studentName }} is already registered.</li>
                     @endforeach
                 </ul>
+            @endif
+            @if(session('csv_import.skipped_issues'))
+                <ul class="csv-import-errors">
+                    @foreach(session('csv_import.skipped_issues') as $studentName => $issues)
+                        @foreach(array_unique($issues) as $issue)
+                            <li>{{ $studentName }}: {{ $issue }}</li>
+                        @endforeach
+                    @endforeach
+                </ul>
+            @endif
+            @if(session('csv_import.already_registered'))
+                <p class="form-help" style="margin-top:8px;">Check this student's credentials before adding.</p>
             @endif
         </div>
     @endif

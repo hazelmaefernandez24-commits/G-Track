@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Admin;
 use App\Models\Student;
 use App\Models\StudentAuth;
+use App\Models\SosAlert;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -112,6 +113,41 @@ class StudentManagementFeatureTest extends TestCase
             $reusableStudentId,
             Student::where('email', 'replacement@example.com')->value('student_id')
         );
+    }
+
+    public function test_student_with_emergency_alerts_cannot_be_deleted(): void
+    {
+        $admin = $this->createAdmin('main');
+        $this->actingAs($admin, 'admin')
+            ->post(route('students.store'), [
+                'first_name' => 'Jamie',
+                'middle_initial' => '',
+                'last_name' => 'Student',
+                'email' => 'jamie@example.com',
+                'class' => '2026',
+                'gender' => 'Female',
+                'contact' => '09123456789',
+                'password' => 'student123',
+                'password_confirmation' => 'student123',
+            ])
+            ->assertSessionHas('success');
+
+        $student = Student::where('email', 'jamie@example.com')->firstOrFail();
+        $auth = StudentAuth::where('email', 'jamie@example.com')->firstOrFail();
+        $alert = SosAlert::create([
+            'student_id' => $student->id,
+            'description' => 'Please send help.',
+            'status' => 'pending',
+        ]);
+
+        $this->delete(route('students.destroy', $student))
+            ->assertSessionHasErrors([
+                'student' => 'This student cannot be deleted because emergency alerts are associated with their account.',
+            ]);
+
+        $this->assertDatabaseHas('students', ['id' => $student->id]);
+        $this->assertDatabaseHas('student_auths', ['id' => $auth->id]);
+        $this->assertDatabaseHas('emergency_alerts', ['id' => $alert->id]);
     }
 
     private function createAdmin(string $role): Admin

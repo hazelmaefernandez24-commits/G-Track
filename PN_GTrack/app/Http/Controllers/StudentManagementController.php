@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class StudentManagementController extends Controller
 {
@@ -77,20 +78,20 @@ class StudentManagementController extends Controller
             'students_csv' => ['required', 'file', 'max:5120'],
         ]);
         if ($validator->fails()) {
-            return redirect()->route('students.create')
+            return redirect()->route('students.index')
                 ->withErrors($validator)
                 ->withInput();
         }
 
         $file = $request->file('students_csv');
         if (! in_array(strtolower($file->getClientOriginalExtension()), ['csv', 'txt'], true)) {
-            return redirect()->route('students.create')
+            return redirect()->route('students.index')
                 ->withErrors(['students_csv' => 'Upload a CSV file with the required columns listed below.']);
         }
 
         $handle = fopen($file->getRealPath(), 'rb');
         if ($handle === false) {
-            return redirect()->route('students.create')
+            return redirect()->route('students.index')
                 ->withErrors(['students_csv' => 'The uploaded CSV file could not be read.']);
         }
 
@@ -98,7 +99,7 @@ class StudentManagementController extends Controller
         if ($headers === false) {
             fclose($handle);
 
-            return redirect()->route('students.create')
+            return redirect()->route('students.index')
                 ->withErrors(['students_csv' => 'The CSV file is empty or missing its header row.']);
         }
 
@@ -112,7 +113,7 @@ class StudentManagementController extends Controller
         ) {
             fclose($handle);
 
-            return redirect()->route('students.create')
+            return redirect()->route('students.index')
                 ->withErrors(['students_csv' => 'The CSV header must contain these columns exactly once: ' . implode(', ', self::CSV_HEADERS) . '.']);
         }
 
@@ -127,7 +128,7 @@ class StudentManagementController extends Controller
             if (count($rows) >= 1000) {
                 fclose($handle);
 
-                return redirect()->route('students.create')
+                return redirect()->route('students.index')
                     ->withErrors(['students_csv' => 'A CSV import can contain no more than 1,000 student rows. No students were imported.']);
             }
 
@@ -139,19 +140,23 @@ class StudentManagementController extends Controller
         fclose($handle);
 
         if ($rows === []) {
-            return redirect()->route('students.create')
+            return redirect()->route('students.index')
                 ->withErrors(['students_csv' => 'The CSV file does not contain any student rows.']);
         }
 
         $imported = 0;
         $alreadyRegistered = 0;
-        $rowErrors = [];
+        $alreadyRegisteredNames = [];
+        $skippedRows = 0;
+        $skippedIssues = [];
         $seenStudents = [];
 
         foreach ($rows as $row) {
             $values = $row['values'];
             if (count($values) !== count($headers)) {
-                $rowErrors[] = 'Row ' . $row['row_number'] . ': The number of values does not match the header.';
+                $skippedRows++;
+                $name = $this->nameFromCsvValues($headers, $values);
+                $skippedIssues[$name][] = 'The number of values does not match the CSV header.';
                 continue;
             }
 
@@ -173,6 +178,11 @@ class StudentManagementController extends Controller
             $duplicateStudent = $existingCsvStudentName !== null || $existingStudent !== null;
             if ($duplicateStudent) {
                 $alreadyRegistered++;
+                $duplicateName = $existingCsvStudentName ?? $existingStudent?->name ?? null;
+                if ($duplicateName !== null && !in_array($duplicateName, $alreadyRegisteredNames, true)) {
+                    $alreadyRegisteredNames[] = $duplicateName;
+                }
+                continue;
             }
 
             $validator = Validator::make($data, [
@@ -209,16 +219,12 @@ class StudentManagementController extends Controller
             ]);
 
             $errors = $validator->errors()->all();
-            if ($duplicateStudent) {
-                $studentName = $existingCsvStudentName ?? $existingStudent?->name ?? 'Another student';
-                $location = $existingCsvStudentName !== null ? 'already included in this CSV upload' : 'already registered';
-                $errors[] = $studentName . ' is ' . $location . '. Check this student\'s credentials before adding.';
-            }
             if ($errors !== []) {
-                $rowError = implode(' ', $errors);
-                $rowErrors[] = $duplicateStudent
-                    ? $rowError
-                    : 'Row ' . $row['row_number'] . ': ' . $rowError;
+                $skippedRows++;
+                $name = $this->formatStudentName($data);
+                foreach (array_unique($errors) as $error) {
+                    $skippedIssues[$name][] = $error;
+                }
                 continue;
             }
 
@@ -231,13 +237,14 @@ class StudentManagementController extends Controller
 
         $importSummary = [
             'imported' => $imported,
-            'skipped' => count($rowErrors),
+            'skipped' => $skippedRows + $alreadyRegistered,
             'already_registered' => $alreadyRegistered,
-            'errors' => $rowErrors,
+            'already_registered_names' => $alreadyRegisteredNames,
+            'skipped_issues' => $skippedIssues,
         ];
 
         if ($imported === 0) {
-            return redirect()->route('students.create')->with('csv_import', $importSummary);
+            return redirect()->route('students.index')->with('csv_import', $importSummary);
         }
 
         return redirect()->route('students.index')
@@ -314,9 +321,15 @@ class StudentManagementController extends Controller
 
     public function destroy($id)
     {
-        $student = Student::findOrFail($id);
-        
-        \DB::transaction(function () use ($student) {
+        DB::transaction(function () use ($id) {
+            $student = Student::query()->lockForUpdate()->findOrFail($id);
+
+            if (DB::table('emergency_alerts')->where('student_id', $student->id)->exists()) {
+                throw ValidationException::withMessages([
+                    'student' => 'This student cannot be deleted because emergency alerts are associated with their account.',
+                ]);
+            }
+
             StudentAuth::where('student_id', $student->student_id)->delete();
             $student->delete();
         });
@@ -386,11 +399,27 @@ class StudentManagementController extends Controller
 
     private function formatStudentName(array $data): string
     {
-        return trim(implode(' ', array_filter([
+        $name = trim(implode(' ', array_filter([
             $data['first_name'],
             $data['middle_initial'] ? $data['middle_initial'] . '.' : null,
             $data['last_name'],
         ])));
+
+        return $name !== '' ? $name : 'Unnamed student';
+    }
+
+    private function nameFromCsvValues(array $headers, array $values): string
+    {
+        $data = array_combine($headers, array_pad(array_slice($values, 0, count($headers)), count($headers), ''));
+        if ($data === false) {
+            return 'Unnamed student';
+        }
+
+        return $this->formatStudentName([
+            'first_name' => trim((string) ($data['first_name'] ?? '')),
+            'middle_initial' => trim((string) ($data['middle_initial'] ?? '')),
+            'last_name' => trim((string) ($data['last_name'] ?? '')),
+        ]);
     }
 
     public function history($id)

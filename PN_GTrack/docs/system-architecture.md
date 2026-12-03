@@ -16,6 +16,8 @@ flowchart TB
         WEBROUTES[Web routes\nroutes/web.php]
         APIROUTES[API routes\nroutes/api.php]
         VIEWS[Blade views\nresources/views]
+        POLLING[Dashboard polling\nstudent messages + active SOS]
+        AUDIO[Browser Web Audio\nmessage chime + SOS alert + 3-second siren]
         ASSETS[Compiled frontend assets\nVite + Tailwind + Axios]
     end
 
@@ -49,6 +51,10 @@ flowchart TB
     CONTROLLERS --> VIEWS
     VIEWS --> BROWSER
     ASSETS --> BROWSER
+    BROWSER --> POLLING
+    POLLING -->|Every 10 seconds| APIROUTES
+    POLLING --> AUDIO
+    AUDIO --> BROWSER
     MIGRATIONS --> DB
 ```
 
@@ -56,11 +62,11 @@ flowchart TB
 
 | Layer | Components | Responsibility |
 | --- | --- | --- |
-| Client | Admin browser, student mobile app | Presents the dashboard/mobile experience and sends web or JSON requests. |
+| Client | Admin browser, student mobile app | Presents the dashboard/mobile experience and sends web or JSON requests. Browser audio uses Web Audio after a user gesture enables it. |
 | HTTP entry points | `routes/web.php`, `routes/api.php` | Maps browser and mobile requests to application actions. |
 | Access control | Admin auth guard, `auth:admin`, `admin.role` | Authenticates users and restricts management actions to permitted admin roles. |
-| Application services | Controllers, validation, Eloquent models | Processes authentication, student management, classes, tracking, notifications, SOS, and media uploads. |
-| Presentation | Blade views, Vite, Tailwind, Axios | Renders the admin UI and builds/loads frontend assets. |
+| Application services | Controllers, validation, Eloquent models | Processes authentication, student management, classes, tracking, notifications, SOS, and media uploads. Dashboard stats provide the unread student-message count; the active SOS endpoint provides alert and video availability data. |
+| Presentation | Blade views, Vite, Tailwind, Axios | Renders the admin UI, polls for new messages and active SOS alerts, and plays distinct notification sounds. |
 | Database | Laravel-configured relational database | Stores admins, students, classes, locations, notifications, student auth records, and framework tables. |
 | File storage | Local/public disk or S3 disk | Stores uploaded profile pictures and notification media references/files. |
 
@@ -87,6 +93,41 @@ sequenceDiagram
     E-->>C: Return domain data
     C->>V: Render view with data
     V-->>A: HTML dashboard response
+```
+
+### Admin notification polling and sound
+
+```mermaid
+sequenceDiagram
+    participant B as Admin browser
+    participant JS as Dashboard JavaScript
+    participant API as GET /api/dashboard/stats
+    participant SOS as GET /notifications/sos/active
+    participant D as Database
+    participant W as Browser Web Audio
+
+    B->>JS: Load dashboard
+    JS->>API: Poll every 10 seconds
+    API->>D: Count unread student messages
+    D-->>API: Student message count
+    API-->>JS: studentMessagesCount
+    JS->>JS: Compare count and update message badge
+    opt Unread student message count increased
+        JS->>W: Play student-message chime
+    end
+
+    JS->>SOS: Poll every 10 seconds
+    SOS->>D: Fetch active SOS alerts and media
+    D-->>SOS: Alerts with video availability
+    SOS-->>JS: Active alerts and video_url
+    Note over JS: Existing alerts on initial poll are a quiet baseline
+    opt New active SOS alert
+        JS->>W: Play initial SOS alert sound
+    end
+    opt Video becomes available for an observed alert
+        JS->>W: Play distinct 3-second emergency siren
+    end
+    Note over B,W: Browser audio must be enabled by a user gesture
 ```
 
 ### Student mobile status or SOS request

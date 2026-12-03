@@ -127,6 +127,7 @@ public function apiStats(Request $request)
 
     return response()->json([
         'totalUnread'    => $totalUnread,
+        'studentMessagesCount' => $studentMessagesCount,
         'onlineCount'    => $onlineCount,
         'offlineCount'   => $offlineCount,
         'broadcastCount' => $broadcastCount,

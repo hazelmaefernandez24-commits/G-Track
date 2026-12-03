@@ -52,7 +52,8 @@ class FirstLoginPasswordChangeTest extends TestCase
         $this->put(route('account.first-login-password.update'), [
             'new_password' => 'personal1',
             'new_password_confirmation' => 'personal1',
-        ])->assertRedirect(route('dashboard'));
+        ])->assertRedirect(route('dashboard'))
+            ->assertSessionMissing('password_change_status');
 
         $subAdmin->refresh();
         $this->assertFalse($subAdmin->must_change_password);
