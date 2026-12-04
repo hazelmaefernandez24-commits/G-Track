@@ -171,23 +171,6 @@
                         @endif
                     </div>
                 </div>
-                <div>
-                    <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; letter-spacing: 0.5px;">Battery Level</div>
-                    <div style="font-weight: 600; font-size: 14px; margin-top: 4px; display: flex; align-items: center; gap: 8px;">
-                        @if($student->battery_level !== null)
-                            <div style="width: 24px; height: 12px; border: 1px solid #CBD5E1; border-radius: 2px; padding: 1px; display: inline-block;">
-                                <div style="width: {{ $student->battery_level }}%; height: 100%; background: {{ $student->battery_level < 20 ? '#EF4444' : '#22C55E' }}; border-radius: 1px;"></div>
-                            </div>
-                            <span>{{ $student->battery_level }}%</span>
-                        @else
-                            <span style="color: var(--text-muted);">N/A</span>
-                        @endif
-                    </div>
-                </div>
-                <div>
-                    <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; letter-spacing: 0.5px;">Signal Status</div>
-                    <div style="font-weight: 600; font-size: 14px; margin-top: 4px;">{{ \App\Support\IpAddressMasker::maskInText($student->signal_status) ?? 'N/A' }}</div>
-                </div>
             </div>
         </div>
 
@@ -333,11 +316,9 @@
     }
 
     function formatPopupContent(loc, address) {
-        const lat = parseFloat(loc.latitude);
-        const lng = parseFloat(loc.longitude);
         const locationText = address
-            ? `<div style="color: #0F172A; font-weight:600; margin-top: 6px;">${address}</div>`
-            : `<div style="color: #64748B; font-family: 'Inter', sans-serif; font-size:11px; margin-top: 6px;">Lat: ${lat.toFixed(6)}, Lng: ${lng.toFixed(6)}</div>`;
+            ? `<div style="color: #0F172A; font-weight:600; margin-top: 6px;">${escapeHtml(address)}</div>`
+            : '<div style="color: #64748B; font-family: \'Inter\', sans-serif; font-size:11px; margin-top: 6px;">Location address unavailable</div>';
 
         const title = loc.sos_status === 'help'
             ? 'SOS Location'
@@ -353,8 +334,18 @@
         `;
     }
 
+    function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, character => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#039;'
+        })[character]);
+    }
+
     async function reverseGeocodeCoordinates(lat, lng) {
-        if (!lat || !lng) {
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
             throw new Error('Missing coordinates');
         }
 
@@ -379,7 +370,7 @@
             }
         }
 
-        return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        return 'Unable to resolve address';
     }
 
     async function loadLocationAddresses(locations) {
@@ -388,7 +379,7 @@
             const lat = parseFloat(loc.latitude);
             const lng = parseFloat(loc.longitude);
 
-            if (!addressCell || !lat || !lng) {
+            if (!addressCell || !Number.isFinite(lat) || !Number.isFinite(lng)) {
                 if (addressCell) {
                     addressCell.innerHTML = '<span style="color: var(--text-muted);">Coordinates unavailable</span>';
                 }
@@ -398,10 +389,11 @@
             try {
                 const address = await reverseGeocodeCoordinates(lat, lng);
                 loc.address = address;
-                addressCell.innerHTML = `
-                    <div style="font-weight:600;">${address}</div>
-                    <div style="font-size:11px; color: #64748B; margin-top:4px;">${lat.toFixed(6)}, ${lng.toFixed(6)}</div>
-                `;
+                addressCell.replaceChildren();
+                const addressLabel = document.createElement('div');
+                addressLabel.style.fontWeight = '600';
+                addressLabel.textContent = address;
+                addressCell.append(addressLabel);
 
                 const marker = markers[loc.id];
                 if (marker) {

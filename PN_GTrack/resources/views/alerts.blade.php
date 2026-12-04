@@ -1099,6 +1099,7 @@
 
                                         $currentLat = $latestLocation->latitude ?? optional($notification->student)->latitude ?? $notification->latitude;
                                         $currentLng = $latestLocation->longitude ?? optional($notification->student)->longitude ?? $notification->longitude;
+                                        $hasCurrentLocation = is_numeric($currentLat) && is_numeric($currentLng);
                                     @endphp
 
                                     <div class='message-meta'
@@ -1160,10 +1161,10 @@
                                                     Last Known Location</div>
                                                 <div
                                                     style="font-weight: 700; color: var(--blue); font-size: 13px; margin-top: 2px;">
-                                                    @if($currentLat)
+                                                    @if($hasCurrentLocation)
                                                         <a href="/tracking?student_id={{ optional($notification->student)->student_id ?? $notification->student_id }}"
                                                             style="text-decoration: none; color: inherit; display: flex; align-items: center; gap: 4px;">
-                                                            📍 {{ number_format($currentLat, 5) }}, {{ number_format($currentLng, 5) }}
+                                                            📍 <span data-location-address data-location-lat="{{ $currentLat }}" data-location-lng="{{ $currentLng }}">Looking up address…</span>
                                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
                                                                 stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
                                                                 stroke-linejoin="round">
@@ -1297,6 +1298,7 @@
 
                                         $currentLat = $latestLocation->latitude ?? optional($notification->student)->latitude ?? $notification->latitude;
                                         $currentLng = $latestLocation->longitude ?? optional($notification->student)->longitude ?? $notification->longitude;
+                                        $hasCurrentLocation = is_numeric($currentLat) && is_numeric($currentLng);
                                     @endphp
 
                                     <div class='message-meta'
@@ -1358,10 +1360,10 @@
                                                     Last Known Location</div>
                                                 <div
                                                     style="font-weight: 700; color: var(--blue); font-size: 13px; margin-top: 2px;">
-                                                    @if($currentLat)
+                                                    @if($hasCurrentLocation)
                                                         <a href="/tracking?student_id={{ optional($notification->student)->student_id ?? $notification->student_id }}"
                                                             style="text-decoration: none; color: inherit; display: flex; align-items: center; gap: 4px;">
-                                                            📍 {{ number_format($currentLat, 5) }}, {{ number_format($currentLng, 5) }}
+                                                            📍 <span data-location-address data-location-lat="{{ $currentLat }}" data-location-lng="{{ $currentLng }}">Looking up address…</span>
                                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none"
                                                                 stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
                                                                 stroke-linejoin="round">
@@ -1428,6 +1430,68 @@
                 .catch(err => console.error('Dashboard poll error:', err));
         }
 
+        const sosLocationAddressCache = new Map();
+        let sosGeocodeQueue = Promise.resolve();
+        let lastSosGeocodeAt = 0;
+
+        function getSosLocationAddress(lat, lng) {
+            const cacheKey = `${lat},${lng}`;
+            if (sosLocationAddressCache.has(cacheKey)) {
+                return sosLocationAddressCache.get(cacheKey);
+            }
+
+            const request = sosGeocodeQueue.then(async () => {
+                const wait = Math.max(0, 1100 - (Date.now() - lastSosGeocodeAt));
+                if (wait > 0) {
+                    await new Promise(resolve => setTimeout(resolve, wait));
+                }
+                lastSosGeocodeAt = Date.now();
+
+                const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
+                const response = await fetch(url, { headers: { Accept: 'application/json' } });
+                if (!response.ok) {
+                    throw new Error(`Address lookup failed with status ${response.status}`);
+                }
+
+                const data = await response.json();
+                const address = data.address || {};
+                const components = [];
+                const priority = ['road', 'pedestrian', 'footway', 'cycleway', 'house_number', 'neighbourhood', 'suburb', 'city_district', 'city', 'town', 'village', 'county', 'state', 'country'];
+                for (const key of priority) {
+                    if (address[key] && !components.includes(address[key])) {
+                        components.push(address[key]);
+                    }
+                    if (components.length >= 3) break;
+                }
+
+                return components.length > 0 ? components.join(', ') : null;
+            });
+
+            sosGeocodeQueue = request.catch(() => null);
+            sosLocationAddressCache.set(cacheKey, request);
+            return request;
+        }
+
+        function updateSosLocationAddresses() {
+            document.querySelectorAll('[data-location-address]:not([data-address-lookup-started])').forEach(async label => {
+                label.dataset.addressLookupStarted = 'true';
+                const lat = Number(label.dataset.locationLat);
+                const lng = Number(label.dataset.locationLng);
+
+                try {
+                    const address = await getSosLocationAddress(lat, lng);
+                    if (label.isConnected) {
+                        label.textContent = address || 'Unable to resolve address';
+                    }
+                } catch (error) {
+                    console.error('Unable to resolve SOS location address:', error);
+                    if (label.isConnected) {
+                        label.textContent = 'Unable to resolve address';
+                    }
+                }
+            });
+        }
+
         // Poll the current page and update UI without disrupting an open conversation
         function pollNotifications() {
             if (isStudentsModalOpen) return;
@@ -1486,6 +1550,7 @@
                                 }
                             });
                             messagesEl.replaceWith(newMessages);
+                            updateSosLocationAddresses();
                         }
                     } catch (err) {
                         console.error('Error parsing notifications HTML:', err);
@@ -1502,6 +1567,7 @@
         let msgPollTimer = null;
 
         document.addEventListener('DOMContentLoaded', function () {
+            updateSosLocationAddresses();
             pollDashboardStats();
             setInterval(pollDashboardStats, 10000); // Sync every 10s
 

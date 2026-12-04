@@ -440,14 +440,8 @@
         .global-sos-heading {
             display: flex;
             align-items: center;
-            gap: 12px;
             margin-bottom: 10px;
             color: #b91c1c;
-        }
-        .global-sos-heading i {
-            width: 28px;
-            height: 28px;
-            flex: 0 0 auto;
         }
         .global-sos-heading h2 {
             font-size: 21px;
@@ -679,7 +673,6 @@
         <div id="globalSosBackdrop" class="global-sos-backdrop" aria-hidden="true">
             <section class="global-sos-dialog" role="alertdialog" aria-modal="true" aria-labelledby="globalSosTitle" aria-describedby="globalSosDescription">
                 <div class="global-sos-heading">
-                    <i data-lucide="siren"></i>
                     <h2 id="globalSosTitle">New SOS alert</h2>
                 </div>
                 <p id="globalSosDescription" class="global-sos-description">A student needs assistance. Open the SOS screen to respond. Cancel only dismisses this popup.</p>
@@ -1130,6 +1123,9 @@
                     document.body.style.overflow = visible || anotherDialogOpen ? 'hidden' : '';
                     if (visible && !wasVisible) {
                         openButton.focus();
+                        if ([...pendingAlerts.values()].some((alert) => Boolean(alert.video_url))) {
+                            window.gtrackNotificationSounds.play('sosVideoReady');
+                        }
                     }
                 }
 
@@ -1210,7 +1206,7 @@
                             if (initialAlertPollComplete) {
                                 if (!previouslyObserved) {
                                     window.gtrackNotificationSounds.play('sosAlert');
-                                    if (videoAvailable) {
+                                    if (videoAvailable && backdrop.classList.contains('show')) {
                                         window.gtrackNotificationSounds.play('sosVideoReady');
                                     }
                                 } else if (!previouslyObserved.videoAvailable && videoAvailable) {
