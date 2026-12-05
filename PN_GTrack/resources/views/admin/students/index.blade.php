@@ -155,6 +155,18 @@
     }
     .alert-success { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
     .alert-danger { background: #fee2e2; color: #991b1b; }
+    .management-success-alert {
+        width: 100%;
+        box-sizing: border-box;
+        margin: 0 0 16px;
+        padding: 12px 16px;
+        border: 1px solid #bbf7d0;
+        border-radius: 8px;
+        background: #dcfce7;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+        color: #166534;
+        font-size: 14px;
+    }
     @media (max-width: 700px) {
         .student-list-controls {
             justify-content: flex-start;
@@ -172,8 +184,12 @@
         $hasAddStudentErrors = $errors->hasAny($addStudentErrorFields) && old('_method') !== 'PUT';
     @endphp
     <div style="max-width: 1200px;">
-        @if(session('success'))
-            <div class="alert alert-success" role="status">{{ session('success') }}</div>
+        @if(session('csv_import.imported'))
+            <div class="alert management-success-alert" role="status" aria-live="polite">
+                CSV upload completed. Successfully added {{ session('csv_import.imported') }} student(s).
+            </div>
+        @elseif(session('success') && !session('csv_import'))
+            <div class="alert management-success-alert" role="status" aria-live="polite">{{ session('success') }}</div>
         @endif
         @if(session('csv_import.skipped'))
             <div class="alert alert-danger" role="alert">

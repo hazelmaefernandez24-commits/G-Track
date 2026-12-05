@@ -50,6 +50,10 @@ class StudentManagementFeatureTest extends TestCase
             'contact' => '09987654321',
         ])->assertSessionHas('success');
 
+        $this->get(route('students.index'))
+            ->assertOk()
+            ->assertSeeText('Student updated successfully.');
+
         $student->refresh();
         $this->assertSame('Jamie Updated', $student->name);
         $this->assertSame('2027', $student->class);

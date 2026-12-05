@@ -31,7 +31,11 @@ class AdminAccountManagementTest extends TestCase
                 'role' => 'education',
             ])
             ->assertRedirect('/admin/admins')
-            ->assertSessionHas('success');
+            ->assertSessionHas('success', 'Admin updated successfully.');
+
+        $this->get(route('admins.index'))
+            ->assertOk()
+            ->assertSeeText('Admin updated successfully.');
 
         $this->assertDatabaseHas('admins', [
             'id' => $target->id,

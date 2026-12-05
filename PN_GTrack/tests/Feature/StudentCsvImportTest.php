@@ -35,7 +35,7 @@ class StudentCsvImportTest extends TestCase
             ->assertSessionHas('csv_import.already_registered', 1);
 
         $response = $this->get(route('students.index'))
-            ->assertSee('Successfully added 1 student(s)')
+            ->assertSee('CSV upload completed. Successfully added 1 student(s).')
             ->assertSee('1 student is already registered.')
             ->assertSee('1 other row could not be imported.')
             ->assertSee('Row 3: The contact number must contain exactly 11 digits.')
@@ -94,6 +94,19 @@ class StudentCsvImportTest extends TestCase
         $this->get(route('students.index'))
             ->assertSee('1 student is already registered.')
             ->assertSee('Check this student\'s credentials before adding.');
+
+        $this->post(route('students.import'), [
+            'students_csv' => UploadedFile::fake()->createWithContent('students.csv', implode("\r\n", [
+                $headers,
+                'Nathan,,Jagonoy,nathan.another@example.com,2027,Male,09111111111,student123',
+            ])),
+        ])
+            ->assertRedirect(route('students.index'))
+            ->assertSessionHas('csv_import.imported', 0);
+
+        $this->get(route('students.index'))
+            ->assertDontSee('CSV upload completed')
+            ->assertSee('1 student is already registered.');
     }
 
     public function test_csv_import_errors_do_not_reopen_the_add_student_modal(): void

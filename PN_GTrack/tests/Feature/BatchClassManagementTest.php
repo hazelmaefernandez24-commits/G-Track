@@ -48,6 +48,10 @@ class BatchClassManagementTest extends TestCase
         $this->put(route('classes.update', $class), ['name' => '2027'])
             ->assertSessionHas('success');
 
+        $this->get(route('classes.index'))
+            ->assertOk()
+            ->assertSeeText('Class updated successfully.');
+
         $this->assertDatabaseHas('student_classes', ['id' => $class->id, 'name' => '2027']);
         $this->assertDatabaseHas('students', ['id' => $student->id, 'class' => '2027']);
         $this->assertDatabaseHas('notifications', ['id' => $notificationId, 'class' => '2027']);
