@@ -165,6 +165,8 @@
     let map;
     let markers = [];
     let selectedClass = 'All Classes';
+    let fitBoundsAfterLoad = false;
+    let latestLocationRequest = 0;
 
     function getColorByGender(gender) {
         if (!gender) return 'rgba(64, 64, 64, 0.48)';
@@ -199,10 +201,16 @@
     }
 
     function loadLocations() {
+        const requestId = ++latestLocationRequest;
         const urlParams = new URLSearchParams(window.location.search);
         const focusStudentId = urlParams.get('student_id');
 
-        const url = selectedClass === 'All Classes' ? '/api/location/all' : `/api/location/all?class=${selectedClass}`;
+        const classParams = new URLSearchParams();
+        if (selectedClass !== 'All Classes') {
+            classParams.set('class', selectedClass);
+        }
+        const classQuery = classParams.toString();
+        const url = classQuery ? `/api/location/all?${classQuery}` : '/api/location/all';
         
         fetch(url)
             .then(res => {
@@ -210,8 +218,15 @@
                 return res.json();
             })
             .then(data => {
+                if (requestId !== latestLocationRequest) return;
+
                 clearMarkers();
-                if (!Array.isArray(data) || data.length === 0) return;
+                const fitBounds = fitBoundsAfterLoad;
+                fitBoundsAfterLoad = false;
+                if (!Array.isArray(data) || data.length === 0) {
+                    if (fitBounds) map.setView([10.3157, 123.8854], 13);
+                    return;
+                }
 
                 const bounds = [];
                 let focusMarker = null;
@@ -253,18 +268,21 @@
                 if (focusMarker) {
                     map.setView(focusMarker.getLatLng(), 18);
                     focusMarker.openPopup();
-                } else if (bounds.length && markers.length > 0) {
-                    // Only fit bounds if we aren't focused on a specific student, and don't do it constantly if not needed
-                    // map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
+                } else if (fitBounds && bounds.length > 0) {
+                    map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
                 }
             })
-            .catch(err => console.error('Error loading location data:', err));
+            .catch(err => {
+                if (requestId === latestLocationRequest) {
+                    console.error('Error loading location data:', err);
+                }
+            });
     }
 
     function initMap() {
         // Cebu coordinates
         map = L.map('map').setView([10.3157, 123.8854], 13);
-        
+
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors',
             maxZoom: 19,
@@ -272,15 +290,8 @@
 
         document.getElementById('class-filter').addEventListener('change', function () {
             selectedClass = this.value;
+            fitBoundsAfterLoad = true;
             loadLocations();
-            
-            // Recenter/fit bounds when filter changes
-            setTimeout(() => {
-                if(markers.length > 0) {
-                    const group = new L.featureGroup(markers);
-                    map.fitBounds(group.getBounds(), { padding: [50, 50], maxZoom: 16 });
-                }
-            }, 500);
         });
 
         loadLocations();

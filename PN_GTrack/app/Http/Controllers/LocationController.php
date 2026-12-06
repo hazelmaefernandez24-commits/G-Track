@@ -122,12 +122,17 @@ class LocationController extends Controller
             $classFilter = str_replace('Class ', '', $classFilter);
         }
 
-        $query = Student::with(['locations' => function ($q) {
-            $q->orderBy('recorded_at', 'desc');
-        }]);
+        $query = Student::with([
+            'studentClass',
+            'locations' => function ($q) {
+                $q->orderBy('recorded_at', 'desc');
+            },
+        ]);
 
         if ($classFilter !== 'All Classes') {
-            $query->where('class', $classFilter);
+            $query->whereHas('studentClass', function ($q) use ($classFilter) {
+                $q->where('year', $classFilter);
+            });
         }
 
         $students = $query->get();
